@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tahta Kilidi</title>
+<style>
+  :root { --bg:#f1f5f9; --card:#fff; --tx:#0f172a; --mut:#64748b; --acc:#0284c7; --inp:#f8fafc; --bd:#cbd5e1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f172a; --card:#1e293b; --tx:#f8fafc; --mut:#94a3b8; --acc:#38bdf8; --inp:#0f172a; --bd:#334155; }
+  }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--tx);
+         min-height:100vh; display:flex; align-items:center; justify-content:center; }
+  .card { background:var(--card); padding:28px 22px; border-radius:20px; width:min(92vw,380px);
+          text-align:center; box-shadow:0 4px 24px rgba(0,0,0,.12); }
+  input, button { width:100%; box-sizing:border-box; font-size:20px; padding:14px; border-radius:12px;
+                  margin-top:14px; border:1px solid var(--bd); }
+  input { background:var(--inp); color:var(--tx); }
+  button { background:var(--acc); color:#fff; border:0; font-weight:700; }
+  .code { font-size:58px; font-weight:700; letter-spacing:10px; color:var(--acc);
+          font-family:ui-monospace,monospace; margin:14px 0 6px; }
+  p { color:var(--mut); margin:6px 0; }
+  .err { color:#dc2626; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h2>🔒 Tahta Kilidi</h2>
+  <p id="info"></p>
+  <div id="form">
+    <input id="pw" type="password" placeholder="Şifre" autocomplete="off">
+    <button id="go">Kodu Göster</button>
+  </div>
+  <div id="res"></div>
+</div>
+<script>
+const ITER = 150000;                       // tahtadaki değerle aynı olmalı
+const q = new URLSearchParams(location.hash.slice(1));
+const board = q.get('b'), chal = q.get('c'), salt = q.get('s');
+const info = document.getElementById('info'), res = document.getElementById('res');
+const form = document.getElementById('form'), pw = document.getElementById('pw'), go = document.getElementById('go');
+
+if (!board || !chal || !salt) {
+  form.style.display = 'none';
+  info.textContent = 'Tahtadaki QR kodu telefonunuzun kamerasıyla okutun.';
+} else {
+  info.textContent = 'Tahta: ' + board;
+}
+
+async function hesapla(sifre) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(sifre), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: ITER }, base, 256);
+  const key = await crypto.subtle.importKey('raw', bits, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(board + ':' + chal)));
+  const n = ((sig[0] << 24) | (sig[1] << 16) | (sig[2] << 8) | sig[3]) >>> 0;
+  return String(n % 1000000).padStart(6, '0');
+}
+
+async function calistir() {
+  res.textContent = '';
+  if (!pw.value) return;
+  if (!window.crypto || !crypto.subtle) {
+    res.innerHTML = '<p class="err">Sayfa https:// üzerinden açılmalı.</p>';
+    return;
+  }
+  go.disabled = true; go.textContent = 'Hesaplanıyor…';
+  try {
+    const kod = await hesapla(pw.value);
+    pw.value = '';
+    form.style.display = 'none';
+    res.innerHTML = '<div class="code"></div><p>Bu kodu tahtadaki tuşlarla girin.<br>Yaklaşık 4 dakika geçerlidir.</p>';
+    res.querySelector('.code').textContent = kod;
+  } catch (e) {
+    res.innerHTML = '<p class="err">Hata oluştu.</p>';
+  }
+  go.disabled = false; go.textContent = 'Kodu Göster';
+}
+go.onclick = calistir;
+pw.onkeydown = function (e) { if (e.key === 'Enter') calistir(); };
+</script>
+</body>
+</html>
