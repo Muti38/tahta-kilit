@@ -1,2 +1,0 @@
-# tahta-kilit
-tahta kilidi
